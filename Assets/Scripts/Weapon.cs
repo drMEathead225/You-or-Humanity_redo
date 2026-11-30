@@ -260,7 +260,7 @@ public class Weapon : MonoBehaviour
     {
         if (data == null) return 0;
 
-        int amount = Mathf.Max(1, Mathf.RoundToInt(data.maxReserve * percent / 100f));
+        int amount = Mathf.Max(5, Mathf.RoundToInt(data.maxReserve * percent / 500f));
         return AddReserveAmmo(amount);
     }
 

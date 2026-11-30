@@ -647,6 +647,7 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 332031475}
+  - {fileID: 1978845169}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &120741919
@@ -663,11 +664,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::FirstPersonController
   cameraPivot: {fileID: 332031475}
   walkSpeed: 4.5
-  sprintSpeed: 7
+  sprintSpeed: 9
   jumpHeight: 1.1
   gravity: -20
   responsiveness: 12
-  mouseSensitivity: 5
+  mouseSensitivity: 7
   maxLookAngle: 85
   recoilRecovery: 10
 --- !u!114 &120741920
@@ -682,7 +683,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 343a71d4a64583c4f8baa4913b72bf88, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Health
-  maxHealth: 300
+  maxHealth: 500
 --- !u!143 &120741921
 CharacterController:
   m_ObjectHideFlags: 0
@@ -2395,7 +2396,7 @@ MonoBehaviour:
   maxAlive: 20
   spawnInterval: 0.7
   timeBetweenWaves: 8
-  healthPerWave: 0.1
+  healthPerWave: 1.5
   speedPerWave: 0.04
   maxSpeedMultiplier: 1.5
   prewarmPerType: 6
@@ -4375,12 +4376,12 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1978845167}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
+  m_LocalPosition: {x: 0, y: -0.1, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 0}
+  m_Father: {fileID: 120741918}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &1978845170
 MonoBehaviour:
@@ -4692,7 +4693,6 @@ SceneRoots:
   - {fileID: 1930000552}
   - {fileID: 2102713422}
   - {fileID: 120741918}
-  - {fileID: 1978845169}
   - {fileID: 995532971}
   - {fileID: 1045993625}
   - {fileID: 933798745}

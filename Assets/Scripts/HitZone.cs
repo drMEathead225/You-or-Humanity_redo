@@ -8,7 +8,7 @@ using UnityEngine;
 [RequireComponent(typeof(Collider))]
 public class HitZone : MonoBehaviour
 {
-    [SerializeField] private float damageMultiplier = 2.5f;
+    [SerializeField] private float damageMultiplier = 5.5f;
     [Tooltip("Headshots trigger the gold hit marker. Untick for other zones such as legs (use a multiplier below 1).")]
     [SerializeField] private bool isHeadshot = true;
 
