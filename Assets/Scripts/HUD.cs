@@ -919,7 +919,7 @@ public class HUD : MonoBehaviour
         crossLeft = MakeCrossBar("CrossLeft", 14f, 3f);
         crossRight = MakeCrossBar("CrossRight", 14f, 3f);
 
-        MakeImage("CrossDot", canvasRect, new Color(1f, 1f, 1f, 0.9f), null,
+        Image crossDot = MakeImage("CrossDot", canvasRect, new Color(1f, 1f, 1f, 0.9f), null,
             V(0.5f, 0.5f), V(0.5f, 0.5f), V(-1.5f, -1.5f), V(1.5f, 1.5f));
 
         // Hit marker: two thin bars rotated into an X.
@@ -932,6 +932,16 @@ public class HUD : MonoBehaviour
                 V(0.5f, 0.5f), V(0.5f, 0.5f), V(-16f, -1.5f), V(16f, 1.5f));
             hitLines[i].rectTransform.localRotation = Quaternion.Euler(0f, 0f, i == 0 ? 45f : -45f);
         }
+
+        // The big crosshair and hit marker are drawn by ZombiesHUD (it spreads with movement and
+        // closes when aiming down sights), so this smaller white copy is switched off to avoid a double crosshair.
+        // The objects are only hidden, not deleted, so the rest of this script keeps working unchanged.
+        crossTop.gameObject.SetActive(false);
+        crossBottom.gameObject.SetActive(false);
+        crossLeft.gameObject.SetActive(false);
+        crossRight.gameObject.SetActive(false);
+        crossDot.gameObject.SetActive(false);
+        hitMarker.gameObject.SetActive(false);
     }
 
     // Creates one crosshair bar with a dark outline.

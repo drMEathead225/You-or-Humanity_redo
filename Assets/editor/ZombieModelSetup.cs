@@ -43,6 +43,8 @@ public class ZombieModelSetup : EditorWindow
     private float height = 2f;
     // Extra turn applied to the model so it faces the right way.
     private float yaw;
+    // Extra height added to the model, in metres. Use it if the zombies still sink into (or float above) the floor.
+    private float raise;
     // Whether to repair pink / missing materials.
     private bool fixMaterials = true;
     // The animation clips the user picks (idle, walk/run, attack, death).
@@ -113,6 +115,8 @@ public class ZombieModelSetup : EditorWindow
         height = EditorGUILayout.Slider(new GUIContent("Height (m)", "The hit boxes are made for a 2 m zombie. Keep 2 unless the model looks wrong."), height, 1.2f, 3f);
         // Slider for turning the model (180 if zombies walk backwards).
         yaw = EditorGUILayout.Slider(new GUIContent("Turn model (degrees)", "Use 180 if zombies walk backwards."), yaw, -180f, 180f);
+        // Slider to lift or lower the model if its feet are not on the floor.
+        raise = EditorGUILayout.Slider(new GUIContent("Raise / lower model (m)", "Zombies sunk into the floor? Raise this (try 0.5). Floating? Lower it."), raise, -2f, 2f);
         // Checkbox for the material repair.
         fixMaterials = EditorGUILayout.ToggleLeft("Fix pink / missing materials (makes copies in Assets/ZombieFPS/Materials/Converted)", fixMaterials);
 
@@ -160,6 +164,10 @@ public class ZombieModelSetup : EditorWindow
             EditorUtility.DisplayDialog("Zombie Models", "Drag a 3D model into at least one Model slot first.", "OK");
             return;
         }
+
+        // Idle and walk clips must loop, otherwise they play once and freeze (zombies "stand still").
+        idleClip = MakeLooping(idleClip);
+        walkClip = MakeLooping(walkClip);
 
         // Counts how many prefabs were updated.
         int done = 0;
@@ -267,10 +275,10 @@ public class ZombieModelSetup : EditorWindow
             StripGameplayComponents(visual, typeName);
             // Step 2: repair pink or missing materials.
             if (fixMaterials) FixMaterials(visual, typeName);
-            // Step 3: scale the model and put its feet on the ground.
+            // Step 3: connect animations first, so the fit below can measure the model in its real animated pose.
+            SetupAnimator(visual, typeName, modelAsset);
+            // Step 4: scale the model and put its feet on the ground.
             FitToCapsule(contents.transform, visual.transform, typeName);
-            // Step 4: connect animations.
-            SetupAnimator(visual, typeName);
 
             // Skinned meshes whose bounds are off-screen are skipped by the camera: make sure they never vanish.
             // Stop the camera from hiding the zombie when its mesh bounds are off-screen.
@@ -354,6 +362,12 @@ public class ZombieModelSetup : EditorWindow
     // Scales the model to the zombie's height and positions it so its feet touch the ground.
     private void FitToCapsule(Transform root, Transform visual, string typeName)
     {
+        // Put the model in the first frame of its idle (or walk) animation, so the height is measured
+        // in the pose the player will actually see. A T-pose or a lying pose would give the wrong height.
+        AnimationClip poseClip = idleClip != null ? idleClip : walkClip;
+        if (poseClip != null)
+            poseClip.SampleAnimation(visual.gameObject, 0f);
+
         // Whether any visible mesh was found.
         bool has = false;
         // The box that surrounds the whole model.
@@ -363,8 +377,33 @@ public class ZombieModelSetup : EditorWindow
         foreach (Renderer r in visual.GetComponentsInChildren<Renderer>(true))
         {
             if (r is ParticleSystemRenderer) continue;
-            if (!has) { bounds = r.bounds; has = true; }
-            else bounds.Encapsulate(r.bounds);
+
+            // The box of this one mesh.
+            Bounds b = r.bounds;
+
+            // A skinned (animated) mesh keeps an old box, so bake its current pose to measure it properly.
+            SkinnedMeshRenderer smr = r as SkinnedMeshRenderer;
+            if (smr != null)
+            {
+                // Temporary mesh holding the current pose.
+                Mesh baked = new Mesh();
+                smr.BakeMesh(baked, true);
+                // Corners of the baked mesh's box, moved into world space (position and rotation only; the scale is already baked in).
+                Matrix4x4 toWorld = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+                Bounds local = baked.bounds;
+                b = new Bounds(toWorld.MultiplyPoint3x4(local.center), Vector3.zero);
+                for (int c = 0; c < 8; c++)
+                {
+                    Vector3 corner = local.center + Vector3.Scale(local.extents,
+                        new Vector3((c & 1) == 0 ? -1f : 1f, (c & 2) == 0 ? -1f : 1f, (c & 4) == 0 ? -1f : 1f));
+                    b.Encapsulate(toWorld.MultiplyPoint3x4(corner));
+                }
+                // Free the temporary mesh.
+                DestroyImmediate(baked);
+            }
+
+            if (!has) { bounds = b; has = true; }
+            else bounds.Encapsulate(b);
         }
 
         // No meshes found: warn (this is a common cause of an "invisible zombie").
@@ -379,11 +418,51 @@ public class ZombieModelSetup : EditorWindow
         // Apply the scale evenly in all directions.
         visual.localScale = Vector3.one * scale;
         // Centre the model sideways and move it down so its feet sit at the capsule's bottom (1 m below the pivot).
-        visual.localPosition = new Vector3(-bounds.center.x * scale, -1f - bounds.min.y * scale, -bounds.center.z * scale);
+        // The "raise" slider adds a manual lift on top, for models that still sit too low or too high.
+        visual.localPosition = new Vector3(-bounds.center.x * scale, -1f - bounds.min.y * scale + raise, -bounds.center.z * scale);
+    }
+
+    // Turns on "Loop Time" for an imported clip so it repeats instead of playing once and freezing.
+    // Returns the clip again (re-imported), or the original if nothing needed changing.
+    private static AnimationClip MakeLooping(AnimationClip clip)
+    {
+        // Nothing chosen, or it already loops.
+        if (clip == null || clip.isLooping) return clip;
+
+        // The .fbx file the clip lives in and its import settings.
+        string path = AssetDatabase.GetAssetPath(clip);
+        ModelImporter importer = AssetImporter.GetAtPath(path) as ModelImporter;
+        if (importer == null) return clip;
+
+        // The clip list from the import settings (or the defaults if none were customised).
+        ModelImporterClipAnimation[] anims = importer.clipAnimations;
+        if (anims == null || anims.Length == 0) anims = importer.defaultClipAnimations;
+
+        // Switch on looping for the matching clip.
+        bool changed = false;
+        for (int i = 0; i < anims.Length; i++)
+        {
+            if (anims[i].name == clip.name && !anims[i].loopTime)
+            {
+                anims[i].loopTime = true;
+                changed = true;
+            }
+        }
+        if (!changed) return clip;
+
+        // Save the new settings and re-import the file.
+        importer.clipAnimations = anims;
+        importer.SaveAndReimport();
+        Debug.Log($"[ZombieModelSetup] Turned on Loop Time for clip '{clip.name}'.");
+
+        // Re-import creates new clip objects, so fetch the fresh one.
+        foreach (Object o in AssetDatabase.LoadAllAssetsAtPath(path))
+            if (o is AnimationClip c && c.name == clip.name && !c.name.StartsWith("__preview__")) return c;
+        return clip;
     }
 
     // Connects the model's animations to the game.
-    private void SetupAnimator(GameObject visual, string typeName)
+    private void SetupAnimator(GameObject visual, string typeName, GameObject modelAsset)
     {
         // The model's Animator, if it has one.
         Animator animator = visual.GetComponentInChildren<Animator>(true);
@@ -400,6 +479,25 @@ public class ZombieModelSetup : EditorWindow
 
         // Add an Animator if the model had none.
         if (animator == null) animator = visual.AddComponent<Animator>();
+
+        // Humanoid clips need the model's Avatar (its skeleton map). Without one the clips do nothing and the zombie stands still.
+        if (animator.avatar == null)
+        {
+            // Look inside the model's own file for an Avatar.
+            foreach (Object o in AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GetAssetPath(modelAsset)))
+                if (o is Avatar foundAvatar) { animator.avatar = foundAvatar; break; }
+        }
+
+        // Explain the most common reason clips do not play: a rig type mismatch between the model and the clips.
+        bool modelHumanoid = animator.avatar != null && animator.avatar.isHuman;
+        foreach (AnimationClip clip in new[] { idleClip, walkClip, attackClip, deathClip })
+        {
+            if (clip == null) continue;
+            if (clip.isHumanMotion && !modelHumanoid)
+                Debug.LogWarning($"[ZombieModelSetup] {typeName}: clip '{clip.name}' is Humanoid but the model is not. Select the model's .fbx > Rig tab > Animation Type: Humanoid > Apply, then run this tool again.");
+            else if (!clip.isHumanMotion && modelHumanoid)
+                Debug.LogWarning($"[ZombieModelSetup] {typeName}: clip '{clip.name}' is Generic but the model is Humanoid. Select the clip's .fbx > Rig tab > Animation Type: Humanoid > Apply, then run this tool again.");
+        }
         // The NavMeshAgent moves the zombie; animations must not move it too.
         animator.applyRootMotion = false; // the NavMeshAgent moves the zombie, not the animation
         // Keep animating even when off-screen so zombies never freeze or vanish.
