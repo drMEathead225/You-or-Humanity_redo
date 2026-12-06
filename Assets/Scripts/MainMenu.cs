@@ -43,6 +43,16 @@ public class MainMenu : MonoBehaviour
     // The volume used during gameplay when keepMusicInGame is ticked.
     [SerializeField, Range(0f, 1f)] private float inGameMusicVolume = 0.15f;
 
+    [Header("Intro")]
+    // Show a scary "starter" screen after pressing PLAY, before the game begins.
+    [SerializeField] private bool showIntro = true;
+    // The line shown on the intro screen.
+    [SerializeField] private string introText = "SEE IF YOU SURVIVE THE NIGHT...";
+    // Smaller line shown under it.
+    [SerializeField] private string introSubtext = "THEY ARE COMING";
+    // How many seconds the intro lasts (Enter / Space skips it after one second).
+    [SerializeField, Range(2f, 10f)] private float introTime = 5f;
+
     [Header("Behaviour")]
     // If ticked, restarting after game over shows the title screen again. If not, you go straight back into the game.
     [Tooltip("Show the title screen again after Restart (R) on game over.")]
@@ -91,6 +101,12 @@ public class MainMenu : MonoBehaviour
     private readonly List<Behaviour> frozen = new List<Behaviour>();
     // true = showing the Controls page, false = showing the main title page.
     private bool showControls;
+    // true = showing the Credits page.
+    private bool showCredits;
+    // true while the "SEE IF YOU SURVIVE THE NIGHT..." intro is playing (the game is still frozen).
+    private bool introActive;
+    // When the intro began (unscaled time, because the game is frozen).
+    private float introStart;
     // The time the menu opened, used to fade the title in.
     private float openTime;
     // Black fade-in after pressing PLAY (1 = fully black, 0 = clear).
@@ -216,14 +232,25 @@ public class MainMenu : MonoBehaviour
         // Nothing else to do once the menu is closed.
         if (!IsOpen) return;
 
+        // While the intro plays: finish when its time is up, or skip with Enter / Space after one second.
+        if (introActive)
+        {
+            // Seconds since the intro began (unscaled, because the game is frozen).
+            float elapsed = Time.unscaledTime - introStart;
+            // Enter or Space skips the intro, but only after the first second.
+            bool skip = elapsed > 1f && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space));
+            if (elapsed >= introTime || skip) BeginGame();
+            return;
+        }
+
         // Enter / keypad Enter / Space: start the game (or leave the Controls page if it is open).
         if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
         {
-            if (showControls) showControls = false;
+            if (showControls || showCredits) { showControls = false; showCredits = false; }
             else StartGame();
         }
-        // Escape on the Controls page goes back to the main page.
-        if (Input.GetKeyDown(KeyCode.Escape) && showControls) showControls = false;
+        // Escape on the Controls or Credits page goes back to the main page.
+        if (Input.GetKeyDown(KeyCode.Escape) && (showControls || showCredits)) { showControls = false; showCredits = false; }
     }
 
     // Runs every frame after all Updates.
@@ -242,11 +269,37 @@ public class MainMenu : MonoBehaviour
         Cursor.visible = true;
     }
 
-    // Closes the menu and starts gameplay (called by PLAY or Enter).
+    // Called by PLAY or Enter: plays the intro first (if enabled), otherwise starts the game straight away.
     private void StartGame()
+    {
+        // Ignore clicks while the menu is closed or the intro is already playing.
+        if (!IsOpen || introActive) return;
+
+        if (showIntro)
+        {
+            // Switch to intro mode. The game stays frozen until the intro ends.
+            introActive = true;
+            // Remember when the intro began so its fade can be timed.
+            introStart = Time.unscaledTime;
+            showControls = false;
+            showCredits = false;
+            // The menu music fades down while the intro plays.
+            StartCoroutine(FadeMusic(keepMusicInGame ? inGameMusicVolume : 0f));
+            return;
+        }
+
+        BeginGame();
+    }
+
+    // Closes the menu and starts gameplay (after the intro, or straight from PLAY when the intro is off).
+    private void BeginGame()
     {
         // Guard so it can't run twice.
         if (!IsOpen) return;
+        // If the intro already faded the music, it must not be faded again.
+        // Remember whether the intro already faded the music, so it is not faded twice.
+        bool fromIntro = introActive;
+        introActive = false;
         IsOpen = false;
         // Remember that we've played, so a restart skips the menu.
         startedOnce = true;
@@ -265,7 +318,7 @@ public class MainMenu : MonoBehaviour
         Cursor.visible = false;
 
         // Fade the music down to silent (or to the quiet in-game volume).
-        StartCoroutine(FadeMusic(keepMusicInGame ? inGameMusicVolume : 0f));
+        if (!fromIntro) StartCoroutine(FadeMusic(keepMusicInGame ? inGameMusicVolume : 0f));
     }
 
     // Quits the game. In the Unity editor it stops Play mode instead (Application.Quit does nothing in the editor).
@@ -328,7 +381,10 @@ public class MainMenu : MonoBehaviour
         {
             // Dark overlay, embers and glow first, then the page on top.
             DrawBackground();
-            if (showControls) DrawControls();
+            // While the intro plays it replaces every menu page.
+            if (introActive) DrawIntro();
+            else if (showControls) DrawControls();
+            else if (showCredits) DrawCredits();
             else DrawMain();
         }
 
@@ -418,7 +474,10 @@ public class MainMenu : MonoBehaviour
         float by = refH * 0.56f;
         if (MenuButton(by, "PLAY")) StartGame();
         if (MenuButton(by + 70f, "CONTROLS")) showControls = true;
-        if (MenuButton(by + 140f, "QUIT")) Quit();
+        // CREDITS button: opens the credits page.
+        if (MenuButton(by + 140f, "CREDITS")) showCredits = true;
+        // QUIT button: closes the game (stops Play mode in the editor).
+        if (MenuButton(by + 210f, "QUIT")) Quit();
 
         if (Event.current.type == EventType.Repaint)
         {
@@ -455,6 +514,101 @@ public class MainMenu : MonoBehaviour
         }
         // BACK button placed under the last row (10 rows x 38 + a gap).
         if (MenuButton(top + 95f + 10 * 38f + 30f, "BACK")) showControls = false;
+    }
+
+    // Draws the intro: a black screen where the warning fades in, flickers like a dying light, then fades out.
+    private void DrawIntro()
+    {
+        if (Event.current.type != EventType.Repaint) return;
+
+        // Seconds into the intro, used for every fade and flicker below.
+        float t = Time.unscaledTime - introStart;
+        // Solid black cover (hides the menu background completely).
+        Box(0, 0, refW, refH, Color.black);
+
+        // Fade in over 1.2 seconds, fade out over the last 1 second.
+        // Text fades in over the first 1.2 seconds.
+        float fadeIn = Mathf.Clamp01(t / 1.2f);
+        float fadeOut = Mathf.Clamp01((introTime - t) / 1f);
+        float a = Mathf.Min(fadeIn, fadeOut);
+
+        // Flicker: now and then the text dips, like a failing light.
+        float flicker = Mathf.PerlinNoise(t * 9f, 3f) > 0.82f ? 0.35f : 1f;
+        // Slight shake on a few frames for a glitchy feel.
+        float shake = Mathf.PerlinNoise(7f, t * 14f) > 0.9f ? 3f : 0f;
+
+        // Vertical position of the main line (45% down the screen).
+        float cy = refH * 0.45f;
+        // Shrink the font if needed so the line fits the screen width.
+        int size = FitSize(introText, 84, refW * 0.9f);
+
+        // Soft dark-red glow behind the text.
+        Color glow = new Color(0.5f, 0f, 0f, 0.16f * a);
+        for (int i = 1; i <= 3; i++)
+        {
+            Text(-i * 3f, cy - i * 3f, refW, 130, introText, size, glow, TextAnchor.MiddleCenter, false);
+            Text(i * 3f, cy + i * 3f, refW, 130, introText, size, glow, TextAnchor.MiddleCenter, false);
+        }
+
+        // Main line in blood red.
+        // The main line in blood red, with the fade and flicker applied.
+        Color main = BloodRed; main.a = a * flicker;
+        Text(shake, cy, refW, 130, introText, size, main, TextAnchor.MiddleCenter, true);
+
+        // Thin red line and a small grey line underneath, appearing slightly later.
+        // The red line and small text appear a little after the main line.
+        float later = Mathf.Clamp01((t - 1.5f) / 1f) * fadeOut;
+        Box(refW / 2f - 200f * later, cy + 135f, 400f * later, 2f, new Color(0.8f, 0.05f, 0.04f, 0.8f));
+        Color sc = TextGrey; sc.a = later;
+        Text(0, cy + 150f, refW, 40, Spaced(introSubtext), 22, sc, TextAnchor.MiddleCenter, true);
+    }
+
+    // Draws the Credits page: names, term, code and sound credits, plus a BACK button.
+    private void DrawCredits()
+    {
+        float top = refH * 0.18f;
+        // The link shown on the credits page (clicking it opens the browser).
+        const string soundUrl = "https://pixabay.com/sound-effects/search/zombie/";
+
+        if (Event.current.type == EventType.Repaint)
+        {
+            // Page heading.
+            Text(0, top, refW, 70, "CREDITS", 54, BloodRed, TextAnchor.MiddleCenter, true);
+
+            // Each credit block is a small grey heading with a larger white name under it.
+            float y = top + 100f;
+            // Block 1: who made the game and the term.
+            Text(0, y, refW, 30, Spaced("CREATED BY"), 18, TextGrey, TextAnchor.MiddleCenter, true);
+            Text(0, y + 32f, refW, 44, "Robert Holloway", 34, TextWhite, TextAnchor.MiddleCenter, true);
+            Text(0, y + 76f, refW, 34, "Fall 2026", 22, TextGrey, TextAnchor.MiddleCenter, true);
+
+            // Move down to the next block.
+            y += 150f;
+            // Block 2: who wrote the code.
+            Text(0, y, refW, 30, Spaced("CODE"), 18, TextGrey, TextAnchor.MiddleCenter, true);
+            Text(0, y + 32f, refW, 44, "Robert Holloway, Claude, Perplexity", 30, TextWhite, TextAnchor.MiddleCenter, true);
+
+            // Move down to the next block.
+            y += 120f;
+            // Block 3: where the sound effects came from.
+            Text(0, y, refW, 30, Spaced("SOUND EFFECTS"), 18, TextGrey, TextAnchor.MiddleCenter, true);
+            Text(0, y + 32f, refW, 40, "Pixabay", 30, TextWhite, TextAnchor.MiddleCenter, true);
+        }
+
+        // The sound-effects link is clickable (opens the browser).
+        // Vertical position of the clickable sound-effects link.
+        float linkY = top + 100f + 150f + 120f + 76f;
+        // The clickable area of the link, in real screen pixels.
+        Rect link = R(refW / 2f - 380f, linkY, 760f, 34f);
+        // Is the mouse over the link? (It brightens when hovered.)
+        bool hover = link.Contains(Event.current.mousePosition);
+        if (Event.current.type == EventType.Repaint)
+            Text(refW / 2f - 380f, linkY, 760f, 34f, soundUrl, 20, hover ? Color.white : new Color(0.9f, 0.45f, 0.4f), TextAnchor.MiddleCenter, true);
+        // An invisible button over the link: a click opens it in the web browser.
+        if (GUI.Button(link, GUIContent.none, GUIStyle.none)) Application.OpenURL(soundUrl);
+
+        // BACK button: returns to the main menu page.
+        if (MenuButton(linkY + 70f, "BACK")) showCredits = false;
     }
 
     // Draws one centred menu button and returns true on the frame it is clicked.
