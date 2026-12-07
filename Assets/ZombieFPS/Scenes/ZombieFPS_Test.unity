@@ -2460,7 +2460,7 @@ MonoBehaviour:
   maxAlive: 20
   spawnInterval: 0.7
   timeBetweenWaves: 8
-  healthPerWave: 1.5
+  healthPerWave: 1
   speedPerWave: 0.04
   maxSpeedMultiplier: 1.5
   prewarmPerType: 6
